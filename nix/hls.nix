@@ -34,6 +34,11 @@ let
 
   mkFlags = lib.concatMapStringsSep " " (f: "--flag=-${f}");
 
+  # nixpkgs drops the versioned attribute once that version becomes the default.
+  version =
+    hself: hsuper: name: v:
+    hself."${name}_${v}" or hsuper.${name};
+
   # nixpkgs hasn't raised their bounds for base 4.22, containers 0.8,
   # template-haskell 2.24 or tagged 0.8.10. We only jailbreak on 9.14, as an
   # override loses the binary cache hit on every other GHC.
@@ -69,15 +74,20 @@ let
   # Pins take compose, as an overlay's arguments can't reach haskellLib.
   pinsFor =
     let
-      pins = compose: hself: _hsuper: {
-        lsp = hself.lsp_2_8_0_0;
-        lsp-types = hself.lsp-types_2_4_0_0;
-        # Its example suite needs a demo server binary we don't build.
-        lsp-test = compose.dontCheck hself.lsp-test_0_18_0_0;
-        # Both sources need a hie-bios newer than nixpkgs has.
-        hie-bios = compose.dontCheck (hself.callCabal2nix "hie-bios" hie-bios { });
-        hiedb = compose.dontCheck hself.hiedb_0_8_0_0;
-      };
+      pins =
+        compose: hself: hsuper:
+        let
+          pin = version hself hsuper;
+        in
+        {
+          lsp = pin "lsp" "2_8_0_0";
+          lsp-types = pin "lsp-types" "2_4_0_0";
+          # Its example suite needs a demo server binary we don't build.
+          lsp-test = compose.dontCheck (pin "lsp-test" "0_18_0_0");
+          # Both sources need a hie-bios newer than nixpkgs has.
+          hie-bios = compose.dontCheck (hself.callCabal2nix "hie-bios" hie-bios { });
+          hiedb = compose.dontCheck (pin "hiedb" "0_8_0_0");
+        };
     in
     {
       release = pins;
@@ -117,7 +127,7 @@ let
             Cabal = null;
             # Jailbreaking 0.7 fails, as its edges clashes with the one that
             # Data.Tree gained in containers 0.8.
-            algebraic-graphs = hself.algebraic-graphs_0_8;
+            algebraic-graphs = version hself hsuper "algebraic-graphs" "0_8";
           }
           // lib.genAttrs jailbreakOnGhc914 (name: compose.doJailbreak hsuper.${name})
           // lib.genAttrs skipTestsOnGhc914 (name: compose.dontCheck hsuper.${name})
